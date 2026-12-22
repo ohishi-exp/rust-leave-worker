@@ -589,7 +589,7 @@ impl TxOutput for OpenAlert {}
 
 /// 警告を乗務員ごとに並べた文面。長ければ [`MESSAGE_CHARS`] 字程度で分ける (各通の先頭に見出し)。
 /// `names` は乗務員コード → 氏名 (無ければコードだけ)。`unlinked` (毎朝の解除の件数) が 1 以上なら 1 通目の見出しの
-/// 次の行に載せる (警告が無くても 1 通出す)
+/// 次の行に載せる。警告が無くても 1 通出す (解除があればその件数、無ければ「ずれはありません」。届かない朝を障害と見分けるため)
 pub fn messages(
     alerts: &[PendingAlert],
     names: &BTreeMap<String, String>,
@@ -631,14 +631,15 @@ pub fn messages(
     let total = chunks.len();
     let unlinked_line = format!("一番星が変わったため紐づけを解除: {unlinked} 件");
     if total == 0 {
-        return if unlinked > 0 {
-            vec![Message {
-                text: format!("【勤怠申請】{unlinked_line}"),
-                alerts: Vec::new(),
-            }]
+        let line = if unlinked > 0 {
+            unlinked_line.as_str()
         } else {
-            Vec::new()
+            "一番星と申請書のずれはありません"
         };
+        return vec![Message {
+            text: format!("【勤怠申請】{line}"),
+            alerts: Vec::new(),
+        }];
     }
     chunks
         .into_iter()
@@ -1128,7 +1129,14 @@ mod tests {
         let names = BTreeMap::from([("1021".to_owned(), "山田太郎".to_owned())]);
         let got = messages(&alerts, &names, 0);
         assert_eq!(got, vec![Message { text: "【勤怠申請】一番星と申請書のずれ 2 件\n1021 山田太郎: 10/03 有休 — 申請書なし\n1022: 10/05 労災 — 一番星に入力なし".into(), alerts: vec![1, 0] }]);
-        assert!(messages(&[], &names, 0).is_empty());
+        // 警告も解除も無い朝も 1 通
+        assert_eq!(
+            messages(&[], &names, 0),
+            vec![Message {
+                text: "【勤怠申請】一番星と申請書のずれはありません".into(),
+                alerts: vec![]
+            }]
+        );
     }
 
     #[test]
