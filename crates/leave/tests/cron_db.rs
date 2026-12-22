@@ -293,7 +293,7 @@ async fn resolved_then_reopened_is_notified_again() {
             false
         )]
     );
-    // 申請書を紐づけたら解決になり、送らない
+    // 申請書を紐づけたら解決になり、「ずれはありません」を送る (通知済みにする警告は無い)
     let p = page_with(
         t,
         "1021",
@@ -302,12 +302,20 @@ async fn resolved_then_reopened_is_notified_again() {
     )
     .await;
     let s = run_once(&f, &n).await;
-    assert_eq!((s.tenants[0].resolved, s.tenants[0].pending), (1, 0));
+    let r = &s.tenants[0];
+    assert_eq!(
+        (r.resolved, r.pending, r.sent_messages, r.notified),
+        (1, 0, 1, 0)
+    );
     assert_eq!(
         alerts(t).await,
         vec![a("1021", "2026-10-03", "yukyu", "ichiban_only", true, true)]
     );
-    assert_eq!(n.sent.lock().unwrap().len(), 1);
+    {
+        let sent = n.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1].1, "【勤怠申請】一番星と申請書のずれはありません");
+    }
     // 紐づけを外したら再発: 未解決に戻り、もう一度送る
     admin()
         .await
@@ -337,7 +345,7 @@ async fn resolved_then_reopened_is_notified_again() {
             false
         )]
     );
-    assert_eq!(n.sent.lock().unwrap().len(), 2);
+    assert_eq!(n.sent.lock().unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -605,9 +613,13 @@ async fn unresolved_rows_outside_the_window_are_not_sent() {
     let r = &s.tenants[0];
     assert_eq!(
         (r.mismatches, r.resolved, r.pending, r.sent_messages),
-        (0, 0, 0, 0)
+        (0, 0, 0, 1)
     );
-    assert!(n.sent.lock().unwrap().is_empty());
+    // 窓の外の行は数えない (0 件の文面になる)
+    assert_eq!(
+        n.sent.lock().unwrap()[0].1,
+        "【勤怠申請】一番星と申請書のずれはありません"
+    );
     assert_eq!(
         alerts(t).await,
         vec![
